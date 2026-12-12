@@ -4,7 +4,7 @@
 
 ### Zero-dependency Wi-Fi network scanner & channel analyzer
 
-**One Node.js file. No `npm install`. No telemetry. No internet access.**
+**Pure Node.js. No `npm install`. No telemetry. No internet access.**
 
 [![Node](https://img.shields.io/badge/node-%E2%89%A518-brightgreen?style=flat-square)](https://nodejs.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue?style=flat-square)](#)
@@ -80,8 +80,22 @@ Filter by band, minimum signal, group per SSID or BSSID, sort by signal / name /
 </td>
 <td>
 
+### 🏠 LAN device scan
+`--devices` pings the whole subnet, reads the ARP table and identifies each host by MAC vendor — plus gateway detection, tunnel/VPN warnings and gateway latency.
+
+</td>
+</tr>
+<tr>
+<td>
+
 ### 🪶 Zero dependencies
-Plain Node.js built-ins only. One file, nothing to install, works offline.
+Plain Node.js built-ins only (`zlib` for the bundled OUI map). Nothing to install, works offline.
+
+</td>
+<td>
+
+### 🔒 Private by design
+No internet access, no telemetry, nothing stored — it only reads what your OS already knows.
 
 </td>
 </tr>
@@ -115,6 +129,7 @@ wifi-scan
 | `--sort <signal\|name\|channel>` | Sort order (default: `signal`) |
 | `--all` | Include hidden and very weak networks (default hides below −90 dBm) |
 | `--json` | Machine-readable JSON output |
+| `--devices` | Scan LAN devices — gateway, ping sweep, ARP table, OUI vendor lookup, gateway latency |
 | `--watch [sec]` | Live rescan every N seconds (default 5) — Ctrl+C to quit |
 | `--no-color` | Disable ANSI colors |
 | `-h, --help` | Show help |
@@ -133,6 +148,9 @@ wifi-scan --min -75
 
 # Group by access point instead of network name
 wifi-scan --group bssid --sort channel
+
+# See every device on your LAN with vendor identification
+wifi-scan --devices
 
 # Pipe into jq for further analysis
 wifi-scan --json | jq '.analysis["2.4"].best'

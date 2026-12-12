@@ -19,6 +19,7 @@
  *   --sort <signal|name|channel>   default: signal
  *   --all                 include hidden / very weak networks (default hides < -90 dBm)
  *   --json                machine-readable output
+ *   --devices             scan LAN devices (gateway, ping sweep, ARP, vendor lookup)
  *   --watch [sec]         live rescan every N seconds (default 5). Ctrl+C to quit
  *   --no-color            disable ANSI colors
  *   -h, --help            show this help
@@ -26,8 +27,11 @@
 
 'use strict';
 
-const { execFileSync } = require('child_process');
+const { execFileSync, execFile } = require('child_process');
+const { promisify } = require('util');
 const os = require('os');
+const execFileP = promisify(execFile);
+const OUI = require('./oui-data.js');
 
 const BAND_ALIAS = { '2': '2.4', '2.4': '2.4', '5': '5', '5.0': '5', '6': '6', '6.0': '6' };
 function normBand(b) {
@@ -47,6 +51,7 @@ const opt = {
   sort: 'signal',
   all: false,
   json: false,
+  devices: false,
   watch: null,
   color: !args.includes('--no-color') && process.stdout.isTTY === true,
 };
@@ -62,6 +67,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--sort') opt.sort = args[++i];
   else if (a === '--all') opt.all = true;
   else if (a === '--json') opt.json = true;
+  else if (a === '--devices' || a === '-d') opt.devices = true;
   else if (a === '--watch' || a === '-w') {
     const nxt = args[i + 1];
     opt.watch = nxt != null && !isNaN(parseFloat(nxt)) ? parseFloat(args[++i]) : 5;
@@ -505,6 +511,161 @@ function securityFlag(sec) {
 }
 
 // ---------------------------------------------------------------------------
+// LAN device discovery (used by --devices)
+// ---------------------------------------------------------------------------
+
+function defaultRoute() {
+  if (os.platform() === 'win32') {
+    const out = run('route', ['print', '-4']) || '';
+    for (const line of out.split(/\r?\n/)) {
+      const ips = line.match(/\d+\.\d+\.\d+\.\d+/g) || [];
+      const real = ips.filter(ip => !/^0\.0\.0\.0$/.test(ip));
+      if (/^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+\d/.test(line) && real.length >= 1) {
+        return { gateway: real[0], iface: null };
+      }
+    }
+    return null;
+  }
+  const out = run('route', ['-n', 'get', 'default']);
+  if (!out) return null;
+  const gateway = (out.match(/gateway:\s*([\d.]+)/) || [])[1];
+  const iface = (out.match(/interface:\s*(\S+)/) || [])[1];
+  return gateway ? { gateway, iface } : null;
+}
+
+const ipToInt = (ip) => ip.split('.').reduce((a, o) => (a << 8) + parseInt(o, 10), 0) >>> 0;
+const intToIp = (n) => [24, 16, 8, 0].map(s => (n >>> s) & 255).join('.');
+
+function localAddress(iface, gateway) {
+  // returns { ip, network, broadcast, prefix } or null
+  const win = os.platform() === 'win32';
+  let ip = null, mask = null, prefix = null;
+  if (win) {
+    const out = run('ipconfig') || '';
+    // every "IPv4 Address" ... "Subnet Mask" pair; prefer the one covering the gateway
+    const pairs = [...out.matchAll(/IPv4[^\n]*?:\s*(\d+\.\d+\.\d+\.\d+)[\s\S]{0,300}?Subnet Mask[^\n]*?:\s*(\d+\.\d+\.\d+\.\d+)/gi)];
+    for (const m of pairs) {
+      const cand = { ip: m[1], mask: m[2] };
+      const bits = ipToInt(cand.mask).toString(2).split('').filter(b => b === '1').length;
+      if (gateway && bits > 0 && bits <= 32) {
+        const net = (x) => (ipToInt(x) & (0xffffffff << (32 - bits) >>> 0)) >>> 0;
+        if (net(cand.ip) === net(gateway)) { ip = cand.ip; mask = cand.mask; break; }
+      }
+      if (!ip) { ip = cand.ip; mask = cand.mask; }
+    }
+  } else if (iface) {
+    const out = run('ip', ['-4', '-o', 'addr', 'show', 'dev', iface]) || run('ifconfig', [iface]) || '';
+    const cidr = out.match(/(\d+\.\d+\.\d+\.\d+)\/(\d+)/);
+    const ifc = out.match(/inet\s+(\d+\.\d+\.\d+\.\d+)\s+netmask\s+(0x[0-9a-fA-F]+)/);
+    if (cidr) { ip = cidr[1]; prefix = parseInt(cidr[2], 10); }
+    if (ifc) {
+      ip = ip || ifc[1];
+      const hm = parseInt(ifc[2], 16);
+      mask = [24, 16, 8, 0].map(s => (hm >>> s) & 255).join('.');
+    }
+    if (!ip) {
+      const gi = run('ipconfig', ['getifaddr', iface]);
+      if (gi) ip = gi.trim();
+    }
+  }
+  if (!ip) return null;
+  if (prefix == null) {
+    prefix = 24;
+    if (mask) {
+      const bits = ipToInt(mask).toString(2).split('').filter(b => b === '1').length;
+      if (bits > 0 && bits <= 32) prefix = bits;
+    }
+  }
+  const n = ipToInt(ip) & (0xffffffff << (32 - prefix) >>> 0);
+  const b = n | (~(0xffffffff << (32 - prefix) >>> 0) >>> 0);
+  return { ip, network: intToIp(n), broadcast: intToIp(b), prefix };
+}
+
+async function pingOne(ip) {
+  const args = os.platform() === 'win32'
+    ? ['-n', '1', '-w', '400', ip]
+    : ['-c', '1', '-W', '400', ip];
+  try { await execFileP('ping', args, { timeout: 1500 }); } catch (e) { /* unreachable still ARPs */ }
+}
+
+async function pingSweep(local) {
+  if (!local) return;
+  const size = local.broadcast !== local.network
+    ? (ipToInt(local.broadcast) - ipToInt(local.network) - 1)
+    : 254;
+  const hosts = [];
+  for (let i = 1; i <= Math.min(size, 1022); i++) {
+    hosts.push(intToIp((ipToInt(local.network) + i) >>> 0));
+  }
+  const CONC = 64;
+  for (let i = 0; i < hosts.length; i += CONC) {
+    await Promise.all(hosts.slice(i, i + CONC).map(pingOne));
+  }
+}
+
+function readArpTable() {
+  const out = run('arp', os.platform() === 'win32' ? ['-a'] : ['-an']) || run('arp', ['-a']) || '';
+  const res = new Map();
+  for (const line of out.split(/\r?\n/)) {
+    if (/incomplete/i.test(line)) continue;
+    const ip = (line.match(/\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/) || [])[1];
+    const mac = (line.match(/([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}/) || [])[0];
+    if (!ip || !mac) continue;
+    const m = mac.toLowerCase().replace(/[:-]/g, '');
+    const first = parseInt(m.slice(0, 2), 16);
+    if ((first & 1) || m === 'ffffffffffff') continue; // multicast
+    if (/^224\.|^239\.|^255\.|^0\.0\.0\.0$/.test(ip)) continue;
+    res.set(ip, m);
+  }
+  return res;
+}
+
+function ouiVendor(mac) {
+  const key = mac.replace(/[:-]/g, '').slice(0, 6);
+  const first = parseInt(key.slice(0, 2), 16);
+  if (first & 2) return '(private/random MAC)';
+  return OUI[key] || 'unknown';
+}
+
+async function gatewayLatency(gateway) {
+  const win = os.platform() === 'win32';
+  const args = win ? ['-n', '10', '-w', '1000', gateway] : ['-c', '10', '-i', '0.2', gateway];
+  try {
+    const { stdout } = await execFileP('ping', args, { timeout: 20000 });
+    const loss = parseFloat((stdout.match(/(\d+(?:\.\d+)?)\s*%\s*(?:packet\s*)?loss/i) || [])[1]);
+    if (win) {
+      const nums = [...stdout.matchAll(/(\d+(?:\.\d+)?)\s*ms/g)].map(m => parseFloat(m[1]));
+      if (nums.length >= 3) {
+        const tail = nums.slice(-3);
+        return { min: Math.min(...tail), max: Math.max(...tail), avg: tail.reduce((a, b) => a + b) / tail.length, loss };
+      }
+      return null;
+    }
+    const m = stdout.match(/min\/avg\/max\/stddev\s*=\s*([\d.]+)\/([\d.]+)\/([\d.]+)/);
+    if (m) return { min: +m[1], avg: +m[2], max: +m[3], loss };
+  } catch (e) { /* ping failed */ }
+  return null;
+}
+
+async function lanScan() {
+  const route = defaultRoute();
+  if (!route) return null;
+  const local = localAddress(route.iface, route.gateway);
+  await pingSweep(local);
+  const arp = readArpTable();
+  const devices = [...arp.entries()]
+    .filter(([ip]) => !local || ipToInt(ip) >= ipToInt(local.network) && ipToInt(ip) <= ipToInt(local.broadcast))
+    .map(([ip, mac]) => ({
+      ip, mac,
+      vendor: ouiVendor(mac),
+      role: ip === route.gateway ? 'router' : (local && ip === local.ip ? 'this device' : ''),
+    }))
+    .sort((a, b) => ipToInt(a.ip) - ipToInt(b.ip));
+  const latency = await gatewayLatency(route.gateway);
+  return { ...route, localIp: local ? local.ip : null, prefix: local ? local.prefix : null, devices, latency };
+}
+
+// ---------------------------------------------------------------------------
 // Output
 // ---------------------------------------------------------------------------
 
@@ -520,8 +681,10 @@ function kv(label, value, color) {
   return `  ${dim(pad(label, 12))}${color ? paint(value, color) : value}`;
 }
 
-function render(nets, current, analysis) {
+function render(nets, current, analysis, lan) {
   const W = Math.min(process.stdout.columns || 100, 104);
+  const route = defaultRoute();
+  const tunnel = route && route.iface && /^(utun|tun|tap|ppp|ipsec|wg)/.test(route.iface);
   const rule = (ch = '─') => dim(ch.repeat(W));
   const filtered = nets.filter(passesFilters);
   const groups = sortGroups(groupNets(filtered));
@@ -549,6 +712,10 @@ function render(nets, current, analysis) {
     console.log(kv('Security', c.security ? paint(c.security, secColor(c.security)) : '—'));
     if (c.linkSpeed) console.log(kv('Link speed', `${c.linkSpeed} Mb/s`));
     if (c.phy) console.log(kv('PHY', String(c.phy).replace('802.11', '')));
+  }
+  if (route) {
+    console.log(kv('Gateway', `${route.gateway} · ${route.iface || 'eth'}` +
+      (tunnel ? paint('  ⚠ VPN/tunnel — all traffic routed through it', 'yellow') : '')));
   }
   console.log('');
 
@@ -637,6 +804,35 @@ function render(nets, current, analysis) {
   }
   console.log('');
 
+  // ---- LAN devices ----
+  if (lan && lan.devices && lan.devices.length) {
+    console.log(section('🏠', 'LAN DEVICES', dim(`${lan.devices.length} hosts${lan.localIp ? ` · you are ${lan.localIp}${lan.prefix ? '/' + lan.prefix : ''}` : ''}`)));
+    console.log('');
+    const dcols = [
+      { h: 'IP', w: 16 }, { h: 'MAC', w: 19 }, { h: 'VENDOR', w: 30 }, { h: 'ROLE', w: 24 },
+    ];
+    console.log(dim(dcols.map(c => pad(c.h, c.w)).join('  ')));
+    console.log(dim('─'.repeat(dcols.reduce((a, c) => a + c.w + 2, -2))));
+    for (const d of lan.devices) {
+      const mac = d.mac.replace(/(..)(?=.)/g, '$1:');
+      const vendor = clip(d.vendor, 29);
+      const role = d.role === 'router' ? paint('router', 'cyan')
+        : d.role === 'this device' ? paint('this device', 'green') : '';
+      console.log([
+        pad(d.ip, dcols[0].w),
+        pad(mac, dcols[1].w),
+        pad(vendor === '(private/random MAC)' ? dim(vendor) : vendor, dcols[2].w),
+        pad(role, dcols[3].w),
+      ].join('  '));
+    }
+    if (lan.latency) {
+      console.log(dim(`  Gateway latency ${lan.latency.min}/${lan.latency.avg.toFixed(1)}/${lan.latency.max} ms (min/avg/max)` +
+        (lan.latency.loss != null ? ` · ${lan.latency.loss}% loss` : '') +
+        ' · wired vs wireless not distinguishable via ARP'));
+    }
+    console.log('');
+  }
+
   // ---- summary ----
   const byBand = {};
   for (const n of nets) byBand[n.band] = (byBand[n.band] || 0) + 1;
@@ -685,12 +881,14 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   if (opt.json) {
+    const lan = opt.devices ? await lanScan() : null;
     const { platform, data, analysis } = collectAll();
     console.log(JSON.stringify({
       platform,
       current: data.current,
       networks: data.networks.filter(passesFilters),
       analysis,
+      lan,
       scannedAt: new Date().toISOString(),
     }, null, 2));
     return;
@@ -698,8 +896,9 @@ async function main() {
 
   for (;;) {
     if (opt.watch != null) process.stdout.write('\x1b[2J\x1b[H');
+    const lan = opt.devices ? await lanScan() : null;
     const { data, analysis } = collectAll();
-    render(data.networks, data.current, analysis);
+    render(data.networks, data.current, analysis, lan);
     if (opt.watch == null) break;
     await sleep(opt.watch * 1000);
   }
