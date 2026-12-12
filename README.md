@@ -23,41 +23,56 @@
 - **How good is my own connection?** — signal, link speed, PHY mode
 
 ```console
-$ node wifi-scan.js
+$ wifi-scan
 ```
 
 ```
-● Current connection
-  MyHomeNet  fe:66:91:f3:fe:93
-    Signal     -61 dBm  65%  ▂▄▆░ 3/4
-    Channel    36 (5 GHz, 80 MHz)
-    Security   WPA2
-    Link speed 544 Mb/s
-    PHY        ax
+╔══════════════════════════════════════════════════════════════════════════════╗
+║  📡 Wi-Fi Survey                                         13/12/2026, 10:17 am ║
+╚══════════════════════════════════════════════════════════════════════════════╝
 
-📡 Nearby networks (6 shown, 6 APs)
-SSID                    BSSID               Signal                Ch    Width   Band    PHY             Security
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-MyHomeNet               fe:66:91:f3:fe:93   -46 dBm  90%  ▂▄▆█    11    20      2.4     b/g/n/ac/ax     WPA2
-Neighbor-5G             3c:37:86:15:9a:2b   -52 dBm  80%  ▂▄▆█    11    20      2.4     b/g/n           WPA2
-IoT-hub                 aa:bb:cc:dd:ee:ff   -56 dBm  73%  ▂▄▆░    6     20      2.4     b/g/n           WPA2
-MyHomeNet               fe:66:91:f3:fe:94   -60 dBm  67%  ▂▄▆░    36    160     5       a/n/ac/ax       WPA2
-FreeCoffeeWifi          02:11:22:33:44:55   -62 dBm  63%  ▂▄▆░    1     20      2.4     b/g             Open                    ⚠ Open
-MyHomeNet               fe:66:91:f3:fe:95   -68 dBm  53%  ▂▄▆░    36    80      5       a/n/ac          WPA2
+🔌 CURRENT CONNECTION
+  Network     MyHomeNet  fe:66:91:f3:fe:93
+  Signal      ▂▄▆█ 90%  -46 dBm
+  Channel     36 · 5 GHz · 160 MHz
+  Security    WPA2
+  Link speed  544 Mb/s
+  PHY         ax
 
-📊 Channel analyzer (interference score — lower is better)
-  2.4 GHz:
-    Best channels : 1 (0.63), 6 (0.73), 2 (1.36)
-    Congested     : ch11: 1.7 (2 nets), ch6: 0.73 (1 net), ch1: 0.63 (1 net)
-    → Recommended router channel: 1
-  5 GHz:
-    Best channels : 100 (0), 104 (0), 108 (0)
-    Congested     : ch36: 1.2 (2 nets)
-    → Recommended router channel: 100 (20 MHz)  · DFS band — radar events can force a channel change
+📡 NEARBY NETWORKS  4 networks · 6 APs
 
-🔐 Security warnings nearby:
-    Open: 1 network(s)
-    Open/WEP/legacy-WPA networks are trivial to intercept.
+SSID                    AP / BSSID          SIGNAL                    CH    BW     BAND    PHY            SECURITY
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+MyHomeNet               fe:66:91:f3:fe:93   ▂▄▆█ 90%  -46 dBm         11    20     2.4     b/g/n/ac/ax    WPA2
+MyHomeNet               ×3 APs              ▂▄▆░ 67%  -60 dBm         36    160    5       a/n/ac/ax      WPA2
+Neighbor-5G             3c:37:86:15:9a:2b   ▂▄▆█ 80%  -52 dBm         11    20     2.4     b/g/n          WPA2
+FreeCoffeeWifi          02:11:22:33:44:55   ▂▄▆░ 63%  -62 dBm         1     20     2.4     b/g            Open                  ⚠
+  ▂▄▆█ signal quality (weak → strong)   ⚠ weak security (open / WEP / WPA)
+
+📊 CHANNEL ANALYZER  interference score — lower is better
+
+  2.4 GHz
+    Best          1 (0.63), 6 (0.73), 2 (1.36)
+    Congested     ch11: 1.7 (2 nets), ch6: 0.73 (1 net), ch1: 0.63 (1 net)
+    → Recommended channel 1
+  5 GHz
+    Best          100 (0), 104 (0), 108 (0)
+    Congested     ch36: 1.2 (2 nets)
+    → Recommended channel 100 (20 MHz) · DFS — radar can force a change
+
+🔐 SECURITY WARNINGS  1 network with weak security
+    Open: 1
+    Open / WEP / legacy-WPA networks are trivial to intercept.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  SUMMARY
+    Access points    6  (2.4 GHz: 4 · 5 GHz: 2)
+    Strongest signal ▂▄▆█ 90%  -46 dBm
+    Best 2.4 GHz ch  1
+    Best 5 GHz ch    100 (DFS)
+    Weak security    1
+
+  6 APs scanned · 13/12/2026, 10:17:46 am · read-only, nothing sent
 ```
 
 ## ✨ Features
@@ -68,17 +83,26 @@ MyHomeNet               fe:66:91:f3:fe:95   -68 dBm  53%  ▂▄▆░    36    
 | 🔌 **Current connection** | Network, signal, channel, security, link speed |
 | 📊 **Channel analyzer** | Overlap-aware interference scores for 2.4 GHz (channels 1–14) and 5 GHz, a recommended router channel, and congestion on *your* channel |
 | 🔐 **Security check** | Flags open, WEP and legacy WPA networks nearby |
-| 🧩 **Filters** | By band, minimum signal, grouped per network (SSID) or per access point (BSSID), sorted by signal / name / channel |
+| 🧩 **Filters** | By band, minimum signal, grouped per network (SSID) or per access point (BSSID), sorted by signal / name / channel, live `--watch` mode |
 | 🌍 **Any Windows language** | The `netsh` parser classifies fields by value shape, not English labels |
 | 🪶 **Zero dependencies** | Plain Node.js — nothing to install |
 | 🔒 **Private by design** | No internet access, no telemetry, nothing stored. It only reads what your OS already knows |
 
 ## 🚀 Usage
 
-Requires **Node.js 18+**. No `npm install` needed — just clone and run.
+Requires **Node.js 18+**. No dependencies — just clone and run.
+
+### Run directly
 
 ```sh
 node wifi-scan.js
+```
+
+### Or install as a command
+
+```sh
+npm install -g .        # installs the `wifi-scan` command
+wifi-scan               # then run it from anywhere
 ```
 
 ### Options
@@ -91,6 +115,7 @@ node wifi-scan.js
 | `--sort <signal\|name\|channel>` | Sort order (default: `signal`) |
 | `--all` | Include hidden and very weak networks (default hides below −90 dBm) |
 | `--json` | Machine-readable JSON output |
+| `--watch [sec]` | Live rescan every N seconds (default 5) — Ctrl+C to quit |
 | `--no-color` | Disable ANSI colors |
 | `-h, --help` | Show help |
 
@@ -98,13 +123,16 @@ node wifi-scan.js
 
 ```sh
 # What's congesting my 2.4 GHz?
-node wifi-scan.js --band 2.4
+wifi-scan --band 2.4
+
+# Watch the airwaves live, refreshing every 3 seconds
+wifi-scan --watch 3
 
 # Only networks I could actually connect to
-node wifi-scan.js --min -75
+wifi-scan --min -75
 
 # Pipe into jq for further analysis
-node wifi-scan.js --json | jq '.analysis["2.4"].best'
+wifi-scan --json | jq '.analysis["2.4"].best'
 ```
 
 ## 🖥️ Platform support

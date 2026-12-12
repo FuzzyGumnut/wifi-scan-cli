@@ -19,6 +19,7 @@
  *   --sort <signal|name|channel>   default: signal
  *   --all                 include hidden / very weak networks (default hides < -90 dBm)
  *   --json                machine-readable output
+ *   --watch [sec]         live rescan every N seconds (default 5). Ctrl+C to quit
  *   --no-color            disable ANSI colors
  *   -h, --help            show this help
  */
@@ -46,7 +47,8 @@ const opt = {
   sort: 'signal',
   all: false,
   json: false,
-  color: !args.includes('--no-color') && process.stdout.isTTY !== false,
+  watch: null,
+  color: !args.includes('--no-color') && process.stdout.isTTY === true,
 };
 
 for (let i = 0; i < args.length; i++) {
@@ -60,6 +62,10 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--sort') opt.sort = args[++i];
   else if (a === '--all') opt.all = true;
   else if (a === '--json') opt.json = true;
+  else if (a === '--watch' || a === '-w') {
+    const nxt = args[i + 1];
+    opt.watch = nxt != null && !isNaN(parseFloat(nxt)) ? parseFloat(args[++i]) : 5;
+  }
   else if (a === '--no-color') opt.color = false;
 }
 
@@ -96,6 +102,24 @@ const dbmToPct = (d) => {
 };
 const bars = (pct) => (pct == null ? 0 : pct >= 75 ? 4 : pct >= 50 ? 3 : pct >= 25 ? 2 : 1);
 const barStr = (pct) => '▂▄▆█'.slice(0, Math.max(1, bars(pct))) + '░'.repeat(Math.max(0, 4 - bars(pct)));
+
+const stripAnsi = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');
+// padEnd that ignores ANSI escape sequences when measuring length
+const pad = (s, w) => {
+  const plain = stripAnsi(s);
+  return plain.length >= w ? s : s + ' '.repeat(w - plain.length);
+};
+const clip = (s, w) => (stripAnsi(s).length > w ? stripAnsi(s).slice(0, w - 1) + '…' : s);
+
+const sigColor = (pct) => (pct == null ? 'dim' : pct >= 75 ? 'green' : pct >= 50 ? 'yellow' : 'red');
+const secColor = (sec) => {
+  const s = (sec || '').toLowerCase();
+  if (/wpa2|wpa3|owe|wpa2\/wpa3/.test(s)) return 'green';
+  if (/wpa \(legacy\)|wep|open/.test(s)) return 'red';
+  return 'dim';
+};
+const section = (icon, title, extra = '') =>
+  `${paint(icon + ' ' + title, 'bold')} ${dim(extra)}`;
 
 function bandOf(channel, phy, explicit) {
   if (explicit) return normBand(explicit);
@@ -484,119 +508,160 @@ function securityFlag(sec) {
 // Output
 // ---------------------------------------------------------------------------
 
-function fmtSignal(n) {
-  const parts = [];
-  if (n.signalDbm != null) parts.push(`${n.signalDbm} dBm`);
-  if (n.signalPct != null) parts.push(`${n.signalPct}%`);
+function fmtSignalCell(n) {
   const pct = n.signalPct ?? (n.signalDbm != null ? dbmToPct(n.signalDbm) : null);
-  if (pct != null) parts.push(`${barStr(pct)} ${bars(pct)}/4`);
-  return parts.join('  ') || '—';
+  const parts = [];
+  if (pct != null) parts.push(paint(`${barStr(pct)} ${pct}%`, sigColor(pct)));
+  if (n.signalDbm != null) parts.push(dim(`${n.signalDbm} dBm`));
+  return parts.join('  ') || dim('—');
+}
+
+function kv(label, value, color) {
+  return `  ${dim(pad(label, 12))}${color ? paint(value, color) : value}`;
 }
 
 function render(nets, current, analysis) {
+  const W = Math.min(process.stdout.columns || 100, 104);
+  const rule = (ch = '─') => dim(ch.repeat(W));
   const filtered = nets.filter(passesFilters);
   const groups = sortGroups(groupNets(filtered));
   const weak = nets.filter(n => securityFlag(n.security));
 
+  // ---- banner ----
+  console.log('');
+  console.log(paint('╔' + '═'.repeat(W - 2) + '╗', 'cyan'));
+  const bLeft = '  📡 Wi-Fi Survey';
+  const bRight = new Date().toLocaleString();
+  const bGap = Math.max(1, W - stripAnsi(bLeft).length - stripAnsi(bRight).length - 3);
+  console.log(paint('║', 'cyan') + paint(bLeft, 'bold') + ' '.repeat(bGap) + dim(bRight) + ' ' + paint('║', 'cyan'));
+  console.log(paint('╚' + '═'.repeat(W - 2) + '╝', 'cyan'));
+  console.log('');
+
   // ---- current connection ----
+  console.log(section('🔌', 'CURRENT CONNECTION', current ? '' : dim('none detected')));
   if (current) {
-    console.log(paint('● Current connection', 'green'));
     const c = current;
-    console.log(`  ${paint(c.ssid || '(unknown)', 'bold')}  ${dim(c.bssid || '')}`);
-    console.log(`    Signal     ${fmtSignal(c)}`);
-    console.log(`    Channel    ${c.channel != null ? `${c.channel} (${c.band || '?'} GHz${c.width ? `, ${c.width} MHz` : ''})` : '—'}`);
-    console.log(`    Security   ${c.security || '—'}`);
-    if (c.linkSpeed) console.log(`    Link speed ${c.linkSpeed} Mb/s`);
-    if (c.phy) console.log(`    PHY        ${String(c.phy).replace('802.11', '')}`);
-    console.log('');
-  } else {
-    console.log(dim('● No current Wi-Fi connection detected\n'));
+    const pct = c.signalPct ?? (c.signalDbm != null ? dbmToPct(c.signalDbm) : null);
+    console.log(kv('Network', paint(c.ssid || '(unknown)', 'bold') + (c.bssid ? dim('  ' + c.bssid) : '')));
+    console.log(kv('Signal', pct != null ? paint(`${barStr(pct)} ${pct}%`, sigColor(pct)) + '  ' + dim(`${c.signalDbm ?? '—'} dBm`) : '—'));
+    console.log(kv('Channel', c.channel != null
+      ? `${c.channel} · ${c.band || '?'} GHz${c.width ? ` · ${c.width} MHz` : ''}` : '—'));
+    console.log(kv('Security', c.security ? paint(c.security, secColor(c.security)) : '—'));
+    if (c.linkSpeed) console.log(kv('Link speed', `${c.linkSpeed} Mb/s`));
+    if (c.phy) console.log(kv('PHY', String(c.phy).replace('802.11', '')));
   }
+  console.log('');
 
   // ---- networks table ----
-  console.log(paint(`📡 Nearby networks (${groups.length} shown, ${filtered.length} APs)`, 'cyan'));
-  const head = ['SSID', 'BSSID', 'Signal', 'Ch', 'Width', 'Band', 'PHY', 'Security'];
-  const widths = [22, 18, 20, 4, 6, 6, 14, 22];
-  const row = (cols) => cols.map((c, i) => String(c ?? '—').padEnd(widths[i])).join('  ');
-  console.log(dim(row(head)));
-  console.log(dim('─'.repeat(widths.reduce((a, b) => a + b + 2, 0))));
+  console.log(section('📡', 'NEARBY NETWORKS',
+    dim(`${groups.length} network${groups.length === 1 ? '' : 's'} · ${filtered.length} APs`)));
+  console.log('');
+
+  const cols = [
+    { h: 'SSID', w: 22, get: r => clip(r.ssid || '(hidden)', 21), color: r => (['(hidden)', '(unknown)', '(redacted)'].includes(r.ssid) ? 'dim' : null) },
+    { h: 'AP / BSSID', w: 18, get: (r, g) => clip(r.bssid || (g.length > 1 ? `×${g.length} APs` : '—'), 17) },
+    { h: 'SIGNAL', w: 24, get: fmtSignalCell },
+    { h: 'CH', w: 4, get: r => (r.channel ?? '').toString() },
+    { h: 'BW', w: 5, get: r => (r.width ? `${r.width}` : '') },
+    { h: 'BAND', w: 6, get: r => r.band || '' },
+    { h: 'PHY', w: 13, get: r => clip((r.phy || '').replace('802.11', ''), 12) },
+    { h: 'SECURITY', w: 20, get: r => clip(r.security || '—', 19), color: r => secColor(r.security) },
+  ];
+  const renderRow = (cells) => cells.map((cell, i) => {
+    const c = cols[i];
+    const col = c.color ? c.color(cell._r || {}) : null;
+    return pad(col ? paint(cell.text, col) : cell.text, c.w);
+  }).join('  ');
+
+  console.log(dim(cols.map(c => pad(c.h, c.w)).join('  ')));
+  console.log(dim('─'.repeat(cols.reduce((a, c) => a + c.w + 2, -2))));
   for (const g of groups) {
     const r = repOf(g);
-    const flag = securityFlag(r.security);
-    const ssid = (r.ssid || '(hidden)').slice(0, widths[0] - 1);
-    const line = row([
-      flag === 'weak' ? paint(ssid, 'red') : ssid,
-      (r.bssid || (g.length > 1 ? `${g.length} APs` : '—')).slice(0, widths[1] - 1),
-      fmtSignal(r).slice(0, widths[2] - 1),
-      r.channel ?? '',
-      r.width ? `${r.width}` : '',
-      r.band || '',
-      (r.phy || '').replace('802.11', '').slice(0, widths[6] - 1),
-      (r.security || '').slice(0, widths[7] - 1),
-    ]);
-    // paint signal column approx: simpler to print line then note flags
-    console.log(line + (flag === 'weak' ? paint('  ⚠ ' + r.security, 'yellow') : ''));
+    const weakFlag = securityFlag(r.security) === 'weak';
+    const cells = cols.map(c => ({ text: c.get(r, g), _r: r }));
+    let line = renderRow(cells);
+    if (weakFlag) line += paint('  ⚠', 'yellow');
+    console.log(line);
   }
+  console.log(dim('  ' + '▂▄▆█ signal quality (weak → strong)   ⚠ weak security (open / WEP / WPA)'));
   console.log('');
 
   // ---- channel analyzer ----
-  console.log(paint('📊 Channel analyzer (interference score — lower is better)', 'cyan'));
+  console.log(section('📊', 'CHANNEL ANALYZER', dim('interference score — lower is better')));
+  console.log('');
   for (const band of ['2.4', '5', '6']) {
     const a = analysis[band];
     if (!a) continue;
-    console.log(`  ${paint(band + ' GHz', 'bold')}:`);
+    console.log(`  ${paint(band + ' GHz', 'bold')}`);
     const best = a.best.slice(0, 3).map(b => `${b.channel} (${b.score})`).join(', ');
-    console.log(`    Best channels : ${best}`);
+    console.log(`    ${dim(pad('Best', 12))}${best}`);
     if (a.congestion.length) {
       const top = a.congestion.slice(0, 3).map(c => `ch${c.channel}: ${c.score} (${c.networks} net${c.networks === 1 ? '' : 's'})`).join(', ');
-      console.log(`    Congested     : ${top}`);
+      console.log(`    ${dim(pad('Congested', 12))}${top}`);
     }
-    // recommend for 2.4 among non-overlapping 1/6/11
     if (band === '2.4') {
       const rec = a.best.filter(b => [1, 6, 11].includes(b.channel))[0] || a.best[0];
-      console.log(`    ${paint('→ Recommended router channel: ' + rec.channel, 'green')}`);
+      console.log(`    ${dim(pad('→ Recommended', 14))}${paint('channel ' + rec.channel, 'green')}`);
     } else {
       const rec = a.best[0];
       const dfs = (rec.channel >= 52 && rec.channel <= 64) || (rec.channel >= 100 && rec.channel <= 140);
-      console.log(`    ${paint('→ Recommended router channel: ' + rec.channel + ' (20 MHz)', 'green')}${dfs ? dim('  · DFS band — radar events can force a channel change') : ''}`);
+      console.log(`    ${dim(pad('→ Recommended', 14))}${paint('channel ' + rec.channel + ' (20 MHz)', 'green')}${dfs ? dim(' · DFS — radar can force a change') : ''}`);
     }
   }
   console.log('');
 
-  // congestion on current channel
+  // ---- your channel ----
   if (current && current.channel != null && current.band) {
     const mine = interferenceScore(nets, current.channel, current.band, current.width || 20);
     const others = mine.interferers.filter(n => n.bssid !== current.bssid && n.ssid !== current.ssid);
     if (others.length) {
-      console.log(paint(`⚠ Your channel (${current.channel}/${current.band} GHz) has ${others.length} overlapping network(s):`, 'yellow'));
+      console.log(paint(`  ⚠ Your channel (${current.channel} · ${current.band} GHz) has ${others.length} overlapping network(s):`, 'yellow'));
       for (const n of others.slice(0, 8)) {
-        console.log(`    ${n.ssid} — ch${n.channel}, ${fmtSignal(n)}`);
+        console.log(`    ${dim('·')} ${n.ssid} — ch${n.channel}, ${fmtSignalCell(n)}`);
       }
       console.log('');
     }
   }
 
-  // ---- security check ----
+  // ---- security ----
   if (weak.length) {
     const byType = {};
     for (const n of weak) byType[n.security] = (byType[n.security] || 0) + 1;
-    console.log(paint('🔐 Security warnings nearby:', 'red'));
+    console.log(section('🔐', 'SECURITY WARNINGS', dim(`${weak.length} network${weak.length === 1 ? '' : 's'} with weak security`)));
     for (const [sec, cnt] of Object.entries(byType)) {
-      console.log(`    ${paint(sec, 'yellow')}: ${cnt} network(s)`);
+      console.log(`    ${paint(sec, secColor(sec))}: ${cnt}`);
     }
-    console.log(dim('    Open/WEP/legacy-WPA networks are trivial to intercept.'));
+    console.log(dim('    Open / WEP / legacy-WPA networks are trivial to intercept.'));
   } else {
-    console.log(paint('🔐 No open, WEP or legacy WPA networks detected nearby.', 'green'));
+    console.log(section('🔐', 'SECURITY', paint('all networks use modern security', 'green')));
   }
   console.log('');
-  console.log(dim(`Scanned ${nets.length} APs · ${new Date().toLocaleString()} · read-only, nothing sent`));
+
+  // ---- summary ----
+  const byBand = {};
+  for (const n of nets) byBand[n.band] = (byBand[n.band] || 0) + 1;
+  const strongest = nets.reduce((a, b) => ((b.signalPct ?? -1) > (a?.signalPct ?? -1) ? b : a), null);
+  const rec24 = analysis['2.4']?.best.filter(b => [1, 6, 11].includes(b.channel))[0];
+  const rec5 = analysis['5']?.best[0];
+  console.log(rule());
+  console.log(dim('  SUMMARY'));
+  const bandOrder = { '2.4': 0, '5': 1, '6': 2 };
+  const bandSummary = Object.entries(byBand).sort((a, b) => (bandOrder[a[0]] ?? 9) - (bandOrder[b[0]] ?? 9)).map(([b, c]) => `${b} GHz: ${c}`).join(' · ');
+  console.log(`    ${dim(pad('Access points', 16))}${nets.length}  (${bandSummary || 'none'})`);
+  if (strongest) console.log(`    ${dim(pad('Strongest signal', 17))}${paint(fmtSignalCell(strongest).replace(/\x1b\[[0-9;]*m/g, ''), sigColor(strongest.signalPct))}`);
+  if (rec24) console.log(`    ${dim(pad('Best 2.4 GHz ch', 16))}${paint(String(rec24.channel), 'green')}`);
+  if (rec5) console.log(`    ${dim(pad('Best 5 GHz ch', 16))}${paint(String(rec5.channel), 'green')}${(rec5.channel >= 52 && rec5.channel <= 64) || (rec5.channel >= 100 && rec5.channel <= 140) ? dim(' (DFS)') : ''}`);
+  console.log(`    ${dim(pad('Weak security', 16))}${weak.length ? paint(String(weak.length), 'red') : paint('0', 'green')}`);
+  console.log('');
+  console.log(dim(`  ${nets.length} APs scanned · ${new Date().toLocaleString()} · read-only, nothing sent` +
+    (opt.watch != null ? ` · rescanning every ${opt.watch}s (Ctrl+C to quit)` : '')));
 }
 
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
-function main() {
+function collectAll() {
   const platform = os.platform();
   let data;
   if (platform === 'win32') data = collectWindows();
@@ -613,9 +678,14 @@ function main() {
   });
   data.networks.forEach((n, i) => { n._id = i; });
 
-  const analysis = analyzeChannels(data.networks);
+  return { platform, data, analysis: analyzeChannels(data.networks) };
+}
 
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+async function main() {
   if (opt.json) {
+    const { platform, data, analysis } = collectAll();
     console.log(JSON.stringify({
       platform,
       current: data.current,
@@ -626,7 +696,13 @@ function main() {
     return;
   }
 
-  render(data.networks, data.current, analysis);
+  for (;;) {
+    if (opt.watch != null) process.stdout.write('\x1b[2J\x1b[H');
+    const { data, analysis } = collectAll();
+    render(data.networks, data.current, analysis);
+    if (opt.watch == null) break;
+    await sleep(opt.watch * 1000);
+  }
 }
 
 main();

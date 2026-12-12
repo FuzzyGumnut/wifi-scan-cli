@@ -1,0 +1,24 @@
+{
+  "name": "wifi-scan-cli",
+  "version": "1.0.0",
+  "description": "Zero-dependency Wi-Fi network scanner and channel analyzer — single Node.js file, no install needed",
+  "bin": {
+    "wifi-scan": "wifi-scan.js"
+  },
+  "scripts": {
+    "start": "node wifi-scan.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "keywords": [
+    "wifi",
+    "wi-fi",
+    "scanner",
+    "channel-analysis",
+    "network",
+    "cli",
+    "zero-dependency"
+  ]
+}
