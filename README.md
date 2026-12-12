@@ -22,6 +22,8 @@
 - **Is anything around me insecure?** — open / WEP / legacy WPA flags
 - **How good is my own connection?** — signal, link speed, PHY mode
 
+![wifi-scan-cli demo](screenshot.png)
+
 ```console
 $ wifi-scan
 ```
