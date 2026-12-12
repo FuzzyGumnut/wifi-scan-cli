@@ -2,14 +2,14 @@
 
 # 📡 wifi-scan-cli
 
-**Zero-dependency Wi-Fi network scanner & channel analyzer**
+### Zero-dependency Wi-Fi network scanner & channel analyzer
 
-*Single Node.js file. No npm install. No telemetry. No internet access.*
+**One Node.js file. No `npm install`. No telemetry. No internet access.**
 
-[![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)](https://nodejs.org)
-[![Dependencies](https://img.shields.io/badge/dependencies-0-blue)](#)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#)
-[![License](https://img.shields.io/badge/license-MIT-green)](#license)
+[![Node](https://img.shields.io/badge/node-%E2%89%A518-brightgreen?style=flat-square)](https://nodejs.org)
+[![Dependencies](https://img.shields.io/badge/dependencies-0-blue?style=flat-square)](#)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat-square)](#-platform-support)
+[![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 
 </div>
 
@@ -17,97 +17,95 @@
 
 `wifi-scan-cli` turns your terminal into a proper Wi-Fi survey tool. It reads what your OS already knows about nearby networks and answers the questions that actually matter:
 
-- **Who's on my channel?** — overlap-aware interference scoring
-- **Which channel should my router use?** — data-driven recommendation
-- **Is anything around me insecure?** — open / WEP / legacy WPA flags
-- **How good is my own connection?** — signal, link speed, PHY mode
+> **Who's on my channel?** — overlap-aware interference scoring
+>
+> **Which channel should my router use?** — data-driven recommendation
+>
+> **Is anything around me insecure?** — open / WEP / legacy WPA flags
+>
+> **How good is my own connection?** — signal, link speed, PHY mode
 
-![wifi-scan-cli demo](screenshot.png)
+<p align="center">
+  <img src="screenshot.png" alt="wifi-scan-cli terminal output" width="880">
+</p>
 
-```console
-$ wifi-scan
-```
+<p align="center"><sub>Real captured output — signal bars, channel congestion and security warnings at a glance.</sub></p>
 
-```
-╔══════════════════════════════════════════════════════════════════════════════╗
-║  📡 Wi-Fi Survey                                         13/12/2026, 10:17 am ║
-╚══════════════════════════════════════════════════════════════════════════════╝
+## 📑 Contents
 
-🔌 CURRENT CONNECTION
-  Network     MyHomeNet  fe:66:91:f3:fe:93
-  Signal      ▂▄▆█ 90%  -46 dBm
-  Channel     36 · 5 GHz · 160 MHz
-  Security    WPA2
-  Link speed  544 Mb/s
-  PHY         ax
-
-📡 NEARBY NETWORKS  4 networks · 6 APs
-
-SSID                    AP / BSSID          SIGNAL                    CH    BW     BAND    PHY            SECURITY
-──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-MyHomeNet               fe:66:91:f3:fe:93   ▂▄▆█ 90%  -46 dBm         11    20     2.4     b/g/n/ac/ax    WPA2
-MyHomeNet               ×3 APs              ▂▄▆░ 67%  -60 dBm         36    160    5       a/n/ac/ax      WPA2
-Neighbor-5G             3c:37:86:15:9a:2b   ▂▄▆█ 80%  -52 dBm         11    20     2.4     b/g/n          WPA2
-FreeCoffeeWifi          02:11:22:33:44:55   ▂▄▆░ 63%  -62 dBm         1     20     2.4     b/g            Open                  ⚠
-  ▂▄▆█ signal quality (weak → strong)   ⚠ weak security (open / WEP / WPA)
-
-📊 CHANNEL ANALYZER  interference score — lower is better
-
-  2.4 GHz
-    Best          1 (0.63), 6 (0.73), 2 (1.36)
-    Congested     ch11: 1.7 (2 nets), ch6: 0.73 (1 net), ch1: 0.63 (1 net)
-    → Recommended channel 1
-  5 GHz
-    Best          100 (0), 104 (0), 108 (0)
-    Congested     ch36: 1.2 (2 nets)
-    → Recommended channel 100 (20 MHz) · DFS — radar can force a change
-
-🔐 SECURITY WARNINGS  1 network with weak security
-    Open: 1
-    Open / WEP / legacy-WPA networks are trivial to intercept.
-
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  SUMMARY
-    Access points    6  (2.4 GHz: 4 · 5 GHz: 2)
-    Strongest signal ▂▄▆█ 90%  -46 dBm
-    Best 2.4 GHz ch  1
-    Best 5 GHz ch    100 (DFS)
-    Weak security    1
-
-  6 APs scanned · 13/12/2026, 10:17:46 am · read-only, nothing sent
-```
+- [✨ Features](#-features)
+- [🚀 Quick start](#-quick-start)
+- [⌨️ Options](#-options)
+- [🖥️ Platform support](#-platform-support)
+- [🔒 Privacy](#-privacy)
+- [📄 License](#-license)
 
 ## ✨ Features
 
-| | |
-|---|---|
-| 📡 **Network scan** | SSID, BSSID, signal (dBm, %, quality, 1–4 bars), channel, channel width, 2.4 / 5 / 6 GHz band, PHY mode (`802.11ac/ax/be`), security |
-| 🔌 **Current connection** | Network, signal, channel, security, link speed |
-| 📊 **Channel analyzer** | Overlap-aware interference scores for 2.4 GHz (channels 1–14) and 5 GHz, a recommended router channel, and congestion on *your* channel |
-| 🔐 **Security check** | Flags open, WEP and legacy WPA networks nearby |
-| 🧩 **Filters** | By band, minimum signal, grouped per network (SSID) or per access point (BSSID), sorted by signal / name / channel, live `--watch` mode |
-| 🌍 **Any Windows language** | The `netsh` parser classifies fields by value shape, not English labels |
-| 🪶 **Zero dependencies** | Plain Node.js — nothing to install |
-| 🔒 **Private by design** | No internet access, no telemetry, nothing stored. It only reads what your OS already knows |
+<table>
+<tr>
+<td width="50%">
 
-## 🚀 Usage
+### 📡 Network scan
+SSID, BSSID, signal (dBm, %, quality, 1–4 bars), channel, channel width, 2.4 / 5 / 6 GHz band, PHY mode and security — for every access point nearby.
 
-Requires **Node.js 18+**. No dependencies — just clone and run.
+</td>
+<td width="50%">
 
-### Run directly
+### 🔌 Current connection
+Your network's signal, channel, security, link speed and PHY mode — plus a warning when your own channel is crowded.
+
+</td>
+</tr>
+<tr>
+<td>
+
+### 📊 Channel analyzer
+Overlap-aware interference scores per band, congestion ranking of channels in use, and a recommended router channel (with a DFS caveat on 5 GHz).
+
+</td>
+<td>
+
+### 🔐 Security check
+Flags open, WEP and legacy WPA networks nearby — the ones worth worrying about.
+
+</td>
+</tr>
+<tr>
+<td>
+
+### 🧩 Filters & live mode
+Filter by band, minimum signal, group per SSID or BSSID, sort by signal / name / channel — or run `--watch` for a live-refreshing dashboard.
+
+</td>
+<td>
+
+### 🪶 Zero dependencies
+Plain Node.js built-ins only. One file, nothing to install, works offline.
+
+</td>
+</tr>
+</table>
+
+## 🚀 Quick start
+
+**Requirements:** Node.js 18+ — that's it.
 
 ```sh
+# run it straight from the repo — no install needed
+git clone https://github.com/FuzzyGumnut/wifi-scan-cli.git
+cd wifi-scan-cli
 node wifi-scan.js
 ```
 
-### Or install as a command
+Or install it as a proper command:
 
 ```sh
-npm install -g .        # installs the `wifi-scan` command
-wifi-scan               # then run it from anywhere
+npm install -g .
+wifi-scan
 ```
 
-### Options
+## ⌨️ Options
 
 | Flag | Description |
 |---|---|
@@ -133,6 +131,9 @@ wifi-scan --watch 3
 # Only networks I could actually connect to
 wifi-scan --min -75
 
+# Group by access point instead of network name
+wifi-scan --group bssid --sort channel
+
 # Pipe into jq for further analysis
 wifi-scan --json | jq '.analysis["2.4"].best'
 ```
@@ -141,17 +142,22 @@ wifi-scan --json | jq '.analysis["2.4"].best'
 
 | OS | Backend | Notes |
 |---|---|---|
-| 🪟 Windows | `netsh wlan show interfaces` + `netsh wlan show networks mode=bssid` | Full data incl. BSSID, link rates. Parser is locale-independent. |
-| 🍎 macOS | `system_profiler SPAirPortDataType` | See [macOS caveat](#-macos-caveat) below. |
-| 🐧 Linux | `nmcli device wifi list` | Falls back gracefully if `nmcli` is absent. |
+| 🪟 Windows | `netsh wlan show interfaces` + `netsh wlan show networks mode=bssid` | Full data incl. BSSID, link rates. Parser is locale-independent — works with any Windows display language. |
+| 🍎 macOS | `system_profiler SPAirPortDataType` | See the caveat below. |
+| 🐧 Linux | `nmcli device wifi list` | Requires NetworkManager's `nmcli`. |
 
-### 🍎 macOS caveat
+<details>
+<summary>🍎 macOS caveat</summary>
 
-macOS redacts Wi-Fi SSIDs and hides BSSIDs from `system_profiler` unless the calling app has **Location Services** permission. To see real network names:
+<br>
+
+macOS redacts Wi-Fi SSIDs and hides BSSIDs from `system_profiler` unless the calling app has **Location Services** permission.
 
 **System Settings → Privacy & Security → Location Services → enable for your terminal app**
 
 Until then networks appear as `(redacted)` — everything else (signal, channel, band, PHY, security) still works.
+
+</details>
 
 ## 🔒 Privacy
 
@@ -166,4 +172,4 @@ It only surfaces information your operating system has already collected.
 
 ## 📄 License
 
-MIT — do whatever you want with it.
+[MIT](LICENSE) — do whatever you want with it.
