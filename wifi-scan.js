@@ -82,6 +82,7 @@ const C = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m',
   red: '\x1b[31m', green: '\x1b[32m', yellow: '\x1b[33m',
   cyan: '\x1b[36m', magenta: '\x1b[35m', blue: '\x1b[34m',
+  cyanbold: '\x1b[1;36m', greenbold: '\x1b[1;32m',
 };
 const paint = (s, c) => (opt.color ? `${C[c]}${s}${C.reset}` : s);
 const dim = (s) => (opt.color ? `${C.dim}${s}${C.reset}` : s);
@@ -124,7 +125,7 @@ const secColor = (sec) => {
   return 'dim';
 };
 const section = (icon, title, extra = '') =>
-  `${paint(icon + ' ' + title, 'bold')} ${dim(extra)}`;
+  `${paint(icon + ' ' + title, 'cyanbold')} ${dim(extra)}`;
 
 function bandOf(channel, phy, explicit) {
   if (explicit) return normBand(explicit);
@@ -441,6 +442,7 @@ function analyzeChannels(nets) {
       best: scored.slice(0, 5),
       worst: scored.slice(-3).reverse(),
       congestion: {}, // filled per-channel below for observed channels
+      all: scored.slice().sort((a, b) => a.channel - b.channel),
     };
     // congestion on channels actually in use
     const used = [...new Set(bandNets.map(n => n.channel).filter(Boolean))];
@@ -676,6 +678,25 @@ function fmtSignalCell(n) {
   return parts.join('  ') || dim('—');
 }
 
+function channelMap(a, recCh) {
+  const keep = new Set([...a.best.slice(0, 4).map(b => b.channel), recCh]);
+  const pts = (a.all || []).filter(p => p.score > 0 || keep.has(p.channel))
+    .sort((x, y) => x.channel - y.channel);
+  if (pts.length < 2) return;
+  const max = Math.max(...pts.map(p => p.score), 0.0001);
+  const heat = '▁▂▃▄▅▆▇█';
+  const nums = pts.map(p => pad(p.channel === recCh ? paint(String(p.channel), 'greenbold') : String(p.channel), 4)).join('').replace(/ +$/, '');
+  const bars = pts.map(p => {
+    if (p.score <= 0) return pad(dim('·'), 4);
+    const idx = Math.min(7, Math.max(1, Math.round((p.score / max) * 7)));
+    const r = p.score / max;
+    const col = r > 0.66 ? 'red' : r > 0.33 ? 'yellow' : 'green';
+    return pad(paint(heat[idx], col), 4);
+  }).join('').replace(/ +$/, '');
+  console.log(`    ${dim('map ')}${nums}`);
+  console.log(`    ${dim('    ')}${bars}`);
+}
+
 function kv(label, value, color) {
   return `  ${dim(pad(label, 12))}${color ? paint(value, color) : value}`;
 }
@@ -724,7 +745,11 @@ function render(nets, current, analysis, lan) {
   console.log('');
 
   const cols = [
-    { h: 'SSID', w: 22, get: r => clip(r.ssid || '(hidden)', 21), color: r => (['(hidden)', '(unknown)', '(redacted)'].includes(r.ssid) ? 'dim' : null) },
+    { h: 'SSID', w: 22, get: r => clip(r.ssid || '(hidden)', 21), color: r => {
+      if (['(hidden)', '(unknown)', '(redacted)'].includes(r.ssid)) return 'dim';
+      if (current && r.ssid === current.ssid) return 'greenbold';
+      return null;
+    } },
     { h: 'AP / BSSID', w: 18, get: (r, g) => clip(r.bssid || (g.length > 1 ? `×${g.length} APs` : '—'), 17) },
     { h: 'SIGNAL', w: 24, get: fmtSignalCell },
     { h: 'CH', w: 4, get: r => (r.channel ?? '').toString() },
@@ -765,15 +790,19 @@ function render(nets, current, analysis, lan) {
       const top = a.congestion.slice(0, 3).map(c => `ch${c.channel}: ${c.score} (${c.networks} net${c.networks === 1 ? '' : 's'})`).join(', ');
       console.log(`    ${dim(pad('Congested', 12))}${top}`);
     }
+    let recCh, recLabel, dfs = false;
     if (band === '2.4') {
-      const rec = a.best.filter(b => [1, 6, 11].includes(b.channel))[0] || a.best[0];
-      console.log(`    ${dim(pad('→ Recommended', 14))}${paint('channel ' + rec.channel, 'green')}`);
+      recCh = (a.best.find(b => [1, 6, 11].includes(b.channel)) || a.best[0]).channel;
+      recLabel = 'channel ' + recCh;
     } else {
-      const rec = a.best[0];
-      const dfs = (rec.channel >= 52 && rec.channel <= 64) || (rec.channel >= 100 && rec.channel <= 140);
-      console.log(`    ${dim(pad('→ Recommended', 14))}${paint('channel ' + rec.channel + ' (20 MHz)', 'green')}${dfs ? dim(' · DFS — radar can force a change') : ''}`);
+      recCh = a.best[0].channel;
+      recLabel = 'channel ' + recCh + ' (20 MHz)';
+      dfs = (recCh >= 52 && recCh <= 64) || (recCh >= 100 && recCh <= 140);
     }
+    console.log(`    ${dim(pad('→ Recommended', 14))}${paint(recLabel, 'green')}${dfs ? dim(' · DFS — radar can force a change') : ''}`);
+    channelMap(a, recCh);
   }
+  console.log(dim('    map: ▁▂▃▄▅▆▇█ interference · green number = recommended · · = clear'));
   console.log('');
 
   // ---- your channel ----
