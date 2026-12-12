@@ -81,7 +81,7 @@ Filter by band, minimum signal, group per SSID or BSSID, sort by signal / name /
 <td>
 
 ### 🏠 LAN device scan
-`--devices` pings the whole subnet, reads the ARP table and identifies each host by MAC vendor — plus gateway detection, tunnel/VPN warnings and gateway latency.
+Every run also maps your LAN — gateway detection, VPN/tunnel warnings, a ping sweep of the whole subnet, ARP enumeration with MAC vendor identification, and gateway latency.
 
 </td>
 </tr>
@@ -128,8 +128,7 @@ wifi-scan
 | `--group <ssid\|bssid>` | Group per network name or per access point (default: `ssid`) |
 | `--sort <signal\|name\|channel>` | Sort order (default: `signal`) |
 | `--all` | Include hidden and very weak networks (default hides below −90 dBm) |
-| `--json` | Machine-readable JSON output |
-| `--devices` | Scan LAN devices — gateway, ping sweep, ARP table, OUI vendor lookup, gateway latency |
+| `--json` | Machine-readable JSON output (includes the LAN scan) |
 | `--watch [sec]` | Live rescan every N seconds (default 5) — Ctrl+C to quit |
 | `--no-color` | Disable ANSI colors |
 | `-h, --help` | Show help |
@@ -148,9 +147,6 @@ wifi-scan --min -75
 
 # Group by access point instead of network name
 wifi-scan --group bssid --sort channel
-
-# See every device on your LAN with vendor identification
-wifi-scan --devices
 
 # Pipe into jq for further analysis
 wifi-scan --json | jq '.analysis["2.4"].best'

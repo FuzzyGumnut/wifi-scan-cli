@@ -18,8 +18,7 @@
  *   --group <ssid|bssid> group per network (SSID) or per access point (BSSID). default: ssid
  *   --sort <signal|name|channel>   default: signal
  *   --all                 include hidden / very weak networks (default hides < -90 dBm)
- *   --json                machine-readable output
- *   --devices             scan LAN devices (gateway, ping sweep, ARP, vendor lookup)
+ *   --json                machine-readable output (includes LAN scan)
  *   --watch [sec]         live rescan every N seconds (default 5). Ctrl+C to quit
  *   --no-color            disable ANSI colors
  *   -h, --help            show this help
@@ -881,7 +880,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   if (opt.json) {
-    const lan = opt.devices ? await lanScan() : null;
+    const lan = await lanScan();
     const { platform, data, analysis } = collectAll();
     console.log(JSON.stringify({
       platform,
@@ -894,9 +893,12 @@ async function main() {
     return;
   }
 
+  let lanCache = null;
   for (;;) {
     if (opt.watch != null) process.stdout.write('\x1b[2J\x1b[H');
-    const lan = opt.devices ? await lanScan() : null;
+    // full subnet sweep is slow — in watch mode run it once, refresh Wi-Fi each cycle
+    const lan = (opt.watch != null && lanCache) ? lanCache : await lanScan();
+    if (!lanCache) lanCache = lan;
     const { data, analysis } = collectAll();
     render(data.networks, data.current, analysis, lan);
     if (opt.watch == null) break;
