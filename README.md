@@ -26,7 +26,7 @@
 > **How good is my own connection?** — signal, link speed, PHY mode
 
 <p align="center">
-  <img src="screenshot.png" alt="wifi-scan-cli terminal output" width="880">
+  <img src="screenshot.png?v=2" alt="wifi-scan-cli terminal output" width="880">
 </p>
 
 <p align="center"><sub>Real captured output — signal bars, channel congestion and security warnings at a glance.</sub></p>
